@@ -23,6 +23,19 @@ function loadImg(src) {
   return im;
 }
 const playerImgs = MAIN_FRAMES.map(loadImg);
+/* Frame "grassi" da grasso2.png: si usano dopo 3 oggetti mangiati. */
+const FAT_RUN = (window.__FAT_RUN__ || []).map(loadImg);
+const FAT_JUMP = (window.__FAT_JUMP__ || []).map(loadImg);
+const FAT_LADDER = (window.__FAT_LADDER__ || []).map(loadImg);
+/* Frame "molto grassi" da grasso3.png: si usano dopo 7 oggetti mangiati. */
+const FAT3_RUN = (window.__FAT3_RUN__ || []).map(loadImg);
+const FAT3_JUMP = (window.__FAT3_JUMP__ || []).map(loadImg);
+const FAT3_LADDER = (window.__FAT3_LADDER__ || []).map(loadImg);
+/* I frame del salto di grasso2.png sono ridotti di un ulteriore 5%. */
+const FAT2_JUMP_SCALE = .95;
+const normalRun = playerImgs.slice(0, 6);
+const normalJump = playerImgs.slice(6, 10);
+const normalLadder = playerImgs.slice(10, 14);
 /* Immagine della schermata intro, nella cartella base del progetto. */
 const introImg = loadImg('Poldo.png');
 /* Frame del vigile da vigile.gif, animati manualmente sul canvas. */
@@ -31,6 +44,11 @@ const VIGILE_DURATIONS = window.__VIGILE_DURATIONS__ || [200, 200, 200, 200, 200
 const vigileImgs = (VIGILE_FRAMES.length ? VIGILE_FRAMES : ['vigile.gif']).map(loadImg);
 /* Auto del vigile: maggiolone.png rielaborato nello stile degli sprite di Poldo. */
 const maggioloneImg = loadImg(window.__MAGGIO_FRAME__ || 'maggiolone.png');
+/* La moglie del livello finale: 2 pose da moglie1.png + 1 da moglie2.png. */
+const WIFE_FRAMES = window.__WIFE_FRAMES__ || [];
+const WIFE_W = window.__WIFE_W__ || 0;
+const WIFE_H = window.__WIFE_H__ || 104;
+const wifeImgs = WIFE_FRAMES.map(loadImg);
 
 /* Musica: theme.mp3 in loop, esattamente come fornita */
 let musicEl = null;
@@ -80,17 +98,38 @@ function pressAction(code) {
   if (code === 'KeyR' && state === 'play') { prepLevel(levelIndex); state = 'play'; }
 }
 
+// Scorciatoia diretta al livello 4: Ctrl + R + O + B premuti insieme.
+const FINAL_COMBO = ['KeyR', 'KeyO', 'KeyB'];
+const comboHeld = new Set();
+let comboDone = false;
+
 addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && FINAL_COMBO.includes(e.code)) {
+    // Blocca le scorciatoie del browser (ricarica, segnalibri) mentre si compone.
+    e.preventDefault();
+    comboHeld.add(e.code);
+    if (!comboDone && FINAL_COMBO.every(c => comboHeld.has(c))) {
+      comboDone = true;
+      startGame(LEVELS.length - 1);
+    }
+    return;
+  }
   const a = KEYMAP[e.code];
   if (a) { keys[a] = true; e.preventDefault(); }
   if (!e.repeat) pressAction(e.code);
 });
 addEventListener('keyup', e => {
+  if (FINAL_COMBO.includes(e.code)) {
+    comboHeld.delete(e.code);
+    if (!FINAL_COMBO.some(c => comboHeld.has(c))) comboDone = false;
+  }
   const a = KEYMAP[e.code];
   if (a) { keys[a] = false; e.preventDefault(); }
 });
 addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
+  comboHeld.clear();
+  comboDone = false;
   if (state === 'play') state = 'paused';
 });
 
@@ -132,6 +171,7 @@ const SFX = {
   collect: n => snd(480 + (n % 6) * 70, .18, 'triangle', .085, 200),
   hit:     () => snd(190, .32, 'sawtooth', .09, -130),
   stomp:   () => snd(230, .12, 'square', .075, 160),
+  bump:    () => snd(210, .14, 'square', .06, -70),
   fine:    () => { snd(880, .10, 'square', .05, 0); setTimeout(() => snd(660, .16, 'square', .05, -60), 90); },
   clear:   () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => snd(f, .28, 'triangle', .08), i * 115)),
   win:     () => [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => snd(f, .34, 'triangle', .075), i * 130))
@@ -258,7 +298,7 @@ const LEVELS = [
   },
   {
     name: 'La Sala del Banchetto', theme: 'banquet',
-    tip: 'Stalattiti, razzi e fiamme: il banchetto è pericolosissimo!',
+    tip: 'Stalattiti, razzi e fiamme: e davanti alla porta c\'è la moglie!',
     palette: {
       sky: ['#3b1e6e', '#7b3fa0'], far: '#5b2c8c', mid: '#42206e', near: '#2b134c',
       top: '#ffd76e', side: '#6b3fa0', line: '#452470', ladder: '#e0b45c',
@@ -297,6 +337,8 @@ const LEVELS = [
       ['stalactite', 240, 394, 24, 34], ['stalactite', 600, 354, 24, 34],
       ['stalactite', 1100, 324, 24, 34]
     ],
+    // La moglie cammina avanti e indietro davanti alla porta e respinge Poldo.
+    wife: { x: 1080, y: 568, w: 52, h: 92, min: 1000, max: 1190, speed: 2.4 },
     start: [90, 604], door: [1195, 580, 62, 80]
   }
 ];
@@ -305,7 +347,7 @@ const LEVELS = [
 let state = 'title'; // title | play | paused | levelclear | gameover | victory
 let levelIndex = 0, level = null;
 let plats = [], ladders = [], foods = [], enemies = [], hazards = [], particles = [], texts = [];
-let door = null, player = null, scene = null;
+let door = null, player = null, scene = null, wife = null;
 let score = 0, hiScore = +(localStorage.getItem('chubbyHi') || 0);
 let lives = 3, collected = 0, doorOpen = false;
 let time = 0, clearTimer = 0, shake = 0, flash = 0;
@@ -335,6 +377,10 @@ function prepLevel(i) {
     ...level.scene,
     frame: 0, frameTime: 0, fined: false, cooldown: 0
   } : null;
+  wife = level.wife ? {
+    ...level.wife,
+    dir: 1, frame: 0, frameTime: 0, hitCd: 0
+  } : null;
   door = { x: level.door[0], y: level.door[1], w: level.door[2], h: level.door[3] };
   player = {
     x: level.start[0], y: level.start[1], w: 44, h: 56,
@@ -346,11 +392,11 @@ function prepLevel(i) {
   collected = 0; doorOpen = false; shake = 0; flash = 0;
 }
 
-function startGame() {
+function startGame(startAt = 0) {
   ensureAudio();
   startMusic();
   score = 0; lives = 3;
-  prepLevel(0);
+  prepLevel(startAt);
   state = 'play';
   SFX.clear();
 }
@@ -582,6 +628,56 @@ function updateScene() {
   if (!inZone && scene.cooldown === 0) scene.fined = false;
 }
 
+function wifeRect() {
+  return wife ? { x: wife.x, y: wife.y, w: wife.w, h: wife.h } : null;
+}
+
+function updateWife() {
+  if (!wife || !wifeImgs.length) return;
+
+  // Animazione della camminata: le tre pose si alternano mentre va avanti e indietro.
+  wife.frameTime += STEP;
+  if (wife.frameTime >= 110) {
+    wife.frameTime -= 110;
+    wife.frame = (wife.frame + 1) % wifeImgs.length;
+  }
+
+  wife.x += wife.dir * wife.speed;
+  if (wife.x < wife.min) { wife.x = wife.min; wife.dir = 1; }
+  if (wife.x > wife.max) { wife.x = wife.max; wife.dir = -1; }
+  if (wife.hitCd > 0) wife.hitCd--;
+
+  if (state !== 'play' || player.invuln > 0) return;
+
+  // La moglie fa da muro mobile davanti alla porta: urtarla costa punti
+  // e allontana Poldo, ma un salto ben calcolato la scavalca.
+  const wr = wifeRect();
+  if (!overlap(player, wr)) return;
+
+  const pcx = player.x + player.w / 2;
+  const wcx = wife.x + wife.w / 2;
+  const inDoorZone = overlap(player, door);
+  if (pcx < wcx || inDoorZone) {
+    // Se Poldo è già sulla porta, la moglie lo respinge sempre indietro:
+    // non può essere spinto dentro la porta passandole addosso.
+    player.x = wife.x - player.w;
+    if (player.vx > 0) player.vx = 0;
+    if (inDoorZone) player.vx = Math.min(player.vx, -4);
+  } else {
+    player.x = wife.x + wife.w;
+    if (player.vx < 0) player.vx = 0;
+  }
+  clampToLevel(player);
+
+  if (wife.hitCd === 0) {
+    score = Math.max(0, score - 80);
+    wife.hitCd = 110;
+    floatText(wife.x - 16, wife.y - 22, 'NON SI PASSA!', '#ffd0e4');
+    burst(wife.x + wife.w / 2, wife.y + 18, '#ff9ec4', 14);
+    SFX.bump();
+  }
+}
+
 function updateEnemies() {
   for (const e of enemies) {
     if (e.dead) continue;
@@ -639,7 +735,12 @@ function checkFoodAndDoor() {
       }
     }
   }
-  if (doorOpen && overlap(player, door)) {
+  const wr = wifeRect();
+  const blockedByWife = wr && overlap(player, wr);
+  // Si entra dalla porta solo con i piedi a terra: non si può sgusciare
+  // dentro in volo passando sopra la moglie.
+  const atDoorBottom = player.y + player.h >= door.y + door.h - 6;
+  if (doorOpen && overlap(player, door) && !blockedByWife && atDoorBottom) {
     score += 1000 + lives * 50;
     saveScore();
     SFX.clear();
@@ -673,6 +774,7 @@ function update() {
     updateEnemies();
     updateHazards();
     updateScene();
+    updateWife();
     checkFoodAndDoor();
   } else if (state === 'levelclear') {
     clearTimer--;
@@ -1095,6 +1197,21 @@ function drawScene() {
   }
 }
 
+function drawWife() {
+  if (!wife || !wifeImgs.length) return;
+  const im = wifeImgs[wife.frame % wifeImgs.length];
+  if (!im || !im.complete || !im.naturalWidth) return;
+  const h = WIFE_H || 104;
+  const w = WIFE_W || h * im.naturalWidth / im.naturalHeight;
+  const feet = wife.y + wife.h;
+  ctx.save();
+  ctx.globalAlpha = .22; ctx.fillStyle = '#000';
+  ctx.beginPath(); ctx.ellipse(wife.x + wife.w / 2, feet - 2, w * .28, 5, 0, 0, 7); ctx.fill();
+  ctx.restore();
+  // Le pose originali guardano a sinistra: si specchiano quando va a destra.
+  drawSprite(im, wife.x + wife.w / 2, feet - h / 2, w, h, wife.dir > 0);
+}
+
 function drawHazards() {
   for (const h of hazards) {
     if (h.type === 'spikes') drawSpikes(h);
@@ -1167,24 +1284,45 @@ function drawChef() {
   const p = player;
   if (p.invuln > 0 && Math.floor(p.invuln / 6) % 2 === 0) return;
 
-  // Frame: 0-5 corsa, 6-9 salto, 10-13 scala (fallback procedurale)
+  // Frame: corsa, salto, scala. Dopo 3 oggetti mangiati Poldo è grasso e usa
+  // le pose di grasso2.png; dopo 7 passa a grasso3.png. Nel salto di
+  // grasso3.png lo sprite resta alla stessa scala della corsa, senza crescere.
   const walking = Math.abs(p.vx) > .5 && p.onGround;
-  const n = playerImgs.length;
-  const climbing = p.climbing && n > 13;
-  let frame = 0;                       // fermo
-  if (climbing) frame = 10 + (Math.floor(p.walk / 3) % 4);
-  else if (walking) frame = Math.floor(p.walk / 4) % Math.min(6, n);
+  const fat3 = collected >= 7 && FAT3_RUN.length > 0 && FAT3_JUMP.length > 0 && FAT3_LADDER.length > 0;
+  const fat = !fat3 && collected >= 3 && FAT_RUN.length > 0 && FAT_JUMP.length > 0 && FAT_LADDER.length > 0;
+  const runSet = fat3 ? FAT3_RUN : fat ? FAT_RUN : normalRun;
+  const jumpSet = fat3 ? FAT3_JUMP : fat ? FAT_JUMP : normalJump;
+  const climbSet = fat3 ? FAT3_LADDER : fat ? FAT_LADDER : normalLadder;
+
+  const climbing = p.climbing && climbSet.length > 0;
+  let sprite = runSet[0] || playerImgs[0];   // fermo
+  let jumping = false;
+  if (climbing) sprite = climbSet[Math.floor(p.walk / 3) % climbSet.length] || sprite;
+  else if (walking) sprite = runSet[Math.floor(p.walk / 4) % runSet.length] || sprite;
   else if (!p.onGround || p.vy < -2 || p.vy > 4) {
-    if (n > 9) frame = 6 + (p.vy < -4 ? 0 : p.vy < 0 ? 1 : p.vy < 4 ? 2 : 3);
-    else frame = 6 % n;
+    jumping = true;
+    const jf = p.vy < -4 ? 0 : p.vy < 0 ? 1 : p.vy < 4 ? 2 : 3;
+    sprite = jumpSet[jf % jumpSet.length] || sprite;
   }
-  const sprite = playerImgs[frame] || playerImgs[0];
-  const jumping = frame >= 6 && !climbing;
-  const dh = jumping ? 116 : 96;
+  // I frame di salto sono su una tela comune (stessa scala per tutti):
+  // si scala la tela intera, così la sagoma non si rimpicciolisce
+  // passando dal primo all'ultimo fotogramma.
+  const jumpCanvasH = jumpSet[0] && jumpSet[0].naturalHeight ? jumpSet[0].naturalHeight : 152;
+  // Il salto normale resta alla dimensione originale; la tela di grasso2.png
+  // viene scalata in proporzione, mentre quella di grasso3.png resta alla
+  // stessa scala della corsa (nessun ingrandimento durante il salto).
+  const baseDh = jumping
+    ? (fat3 ? 96 * jumpCanvasH / 110
+            : fat ? 116 * FAT2_JUMP_SCALE * jumpCanvasH / 152 : 116)
+    : 96;
   // I frame scala hanno proporzioni diverse: dimensioni fisse per non
   // rimpicciolire o ingrandire passando da un fotogramma all'altro.
-  const dw = climbing ? 66
-    : sprite && sprite.naturalWidth ? dh * sprite.naturalWidth / sprite.naturalHeight : dh * .7;
+  const baseDw = climbing ? 66
+    : sprite && sprite.naturalWidth ? baseDh * sprite.naturalWidth / sprite.naturalHeight : baseDh * .7;
+  // Quando è grasso, tutti i suoi frame sono ridotti del 5%.
+  const fatScale = (fat || fat3) ? .95 : 1;
+  const dh = baseDh * fatScale;
+  const dw = baseDw * fatScale;
   if (drawSprite(sprite, p.x + p.w / 2, p.y + p.h - dh / 2 + 2, dw, dh, p.face < 0)) {
     return;
   }
@@ -1471,6 +1609,7 @@ function render() {
     for (const l of ladders) drawLadder(l);
     for (const p of plats) drawPlatform(p);
     drawDoor();
+    drawWife();
     drawHazards();
     drawScene();
     for (const f of foods) drawFood(f);
@@ -1494,7 +1633,7 @@ function render() {
 let backdropReady = false;
 function prepLevelBackdropOnly() {
   if (backdropReady) return;
-  level = LEVELS[0]; plats = []; ladders = []; foods = []; enemies = []; hazards = []; scene = null;
+  level = LEVELS[0]; plats = []; ladders = []; foods = []; enemies = []; hazards = []; scene = null; wife = null;
   particles = []; texts = []; door = { x: 0, y: 0, w: 0, h: 0 };
   backdropReady = true;
 }

@@ -3,8 +3,11 @@
 Tributo amatoriale in 2D ad alta risoluzione al platformer per Amiga **Chubby Gristle** (Grandslam Interactive, 1988).
 Il personaggio usa i fotogrammi di `main.jpg`, il vigile del secondo livello usa `vigile.gif`
 e il maggiolone usa `maggiolone.png`; entrambi sono rielaborati con la stessa palette e la
-stessa risoluzione degli sprite del protagonista. La musica è `theme.mp3` in loop. Gli altri
-sprite (nemici, cibo, porte, piattaforme) e gli sfondi sono disegnati proceduralmente in canvas.
+stessa risoluzione degli sprite del protagonista. La moglie del livello finale usa le pose di
+`moglie1.png` e `moglie2.png`, scontornate e ridotte con gli stessi criteri. Dopo tre oggetti
+mangiati Poldo passa alle pose "grasso" di `grasso2.png`. La musica è
+`theme.mp3` in loop. Gli altri sprite (nemici, cibo, porte, piattaforme) e gli sfondi sono
+disegnati proceduralmente in canvas.
 
 ## Come si avvia
 
@@ -28,6 +31,7 @@ poi visita `http://localhost:8000`.
 | Sale / scende dalle scale | `↑` / `↓` oppure `W` / `S` |
 | Pausa | `P` oppure `Esc` |
 | Ricomincia il livello | `R` |
+| Parti dal livello 4 (finale) | `Ctrl` + `R` + `O` + `B` premuti insieme |
 | Attiva/disattiva audio | `M` |
 | Inizia / riavvia | `Invio` |
 
@@ -53,6 +57,9 @@ nemici saltandoci sopra, ma **non** punte, fiamme, razzi e stalattiti.
 - Nel Giardino Incantato il maggiolone (`maggiolone.png`) è parcheggiato in divieto
   di sosta: il vigile animato (`vigile.gif`) scrive la multa e, se passi accanto alla macchina,
   ti addebita 150 punti. Non costa una vita e puoi tornare a ripassare più tardi.
+- Nella Sala del Banchetto, davanti alla porta, la moglie (`moglie1.png` e `moglie2.png`)
+  cammina avanti e indietro per impedirti l'ingresso: se la tocchi ti respinge e ti toglie
+  80 punti, ma puoi scavalarla con un salto ben calcolato.
 - Fotogrammi del personaggio: 6 frame della corsa e 4 del salto da `main.jpg`; 4 frame
   della scala da `sale-ok.jpg`, con gli stessi criteri di scontorno. Rumore JPEG rimosso,
   frangia chiara del bordo eliminata, nessun alone bianco attorno alla sagoma; il bordo è
@@ -61,6 +68,20 @@ nemici saltandoci sopra, ma **non** punte, fiamme, razzi e stalattiti.
   all'altezza di quelli della corsa, così lo sprite non si ingrandisce né si
   rimpicciolisce passando da un fotogramma all'altro.
   La banda di descrizione e le altre righe di `main.jpg` non vengono usate.
+- Dopo **3 oggetti mangiati** il protagonista diventa grasso: la corsa usa la riga di pose
+  subito sotto l'intestazione di `grasso2.png` (4 frame), il salto usa la **seconda riga
+  dal basso** e la scala la **terza riga dal basso** dello stesso foglio. Anche questi frame sono scontornati con gli stessi criteri
+  (alpha binario, nessun alone, zone interne chiare opache) e, solo quando il personaggio
+  è grasso, vengono disegnati tutti al 95%; la scala grassa resta comunque a dimensione
+  fissa (62,7×91,2 px), senza effetto elastico. I quattro frame del salto sono ridotti con
+  un unico fattore di scala, centrati su una tela comune e disegnati con un ulteriore 5%
+  in meno rispetto agli altri frame grassi, così la sagoma mantiene sempre la stessa
+  proporzione e non si rimpicciolisce passando da un fotogramma all'altro.
+- Dopo **7 oggetti mangiati** Poldo passa alle pose di `grasso3.png`: la corsa usa la
+  terza banda dall'alto, il salto la **terza riga dal basso** e la scala la **seconda
+  riga dal basso**. I frame del salto sono ridotti con un unico fattore di scala e
+  centrati su una tela comune, e vengono disegnati alla stessa altezza della corsa:
+  durante il salto lo sprite non si ingrandisce.
 - Musica: `theme.mp3` riprodotta in loop esattamente come fornita.
 - Schermata intro: titolo **POLDO** e immagine `Poldo.png` (nella cartella base del progetto)
   mostrata in alto a colori pieni, senza velature, con una cornice di salsicce disegnata
@@ -71,7 +92,8 @@ nemici saltandoci sopra, ma **non** punte, fiamme, razzi e stalattiti.
 - 3 vite, punteggio, bonus di fine livello e schermata di vittoria. Le cadute oltre
   **280 px** di altezza costano una vita; i salti normali e le discese brevi sono sicuri.
   Il personaggio è confinato dentro i bordi del livello e non può uscire dallo schermo.
-  Ogni prelibatezza mangiata lo appesantisce: la sagoma resta invariata, ma velocità,
-  salto (più basso) e arrampicata diminuiscono progressivamente; il peso si azzera a ogni livello.
+  Ogni prelibatezza mangiata lo appesantisce: dopo la terza la sagoma diventa quella
+  "grassa" di `grasso2.png`, mentre velocità, salto (più basso) e arrampicata diminuiscono
+  progressivamente; il peso si azzera a ogni livello.
 
 Realizzato come omaggio non ufficiale; i diritti del gioco originale restano ai rispettivi proprietari.
