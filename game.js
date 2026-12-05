@@ -38,12 +38,12 @@ const normalJump = playerImgs.slice(6, 10);
 const normalLadder = playerImgs.slice(10, 14);
 /* Immagine della schermata intro, nella cartella base del progetto. */
 const introImg = loadImg('Poldo.png');
-/* Frame del vigile da vigile.gif, animati manualmente sul canvas. */
+/* Frame del vigile ricavati da vigile_graz_trasparente.mp4, animati sul canvas. */
 const VIGILE_FRAMES = window.__VIGILE_FRAMES__ || [];
-const VIGILE_DURATIONS = window.__VIGILE_DURATIONS__ || [200, 200, 200, 200, 200, 200, 200, 200, 200, 2000];
-const vigileImgs = (VIGILE_FRAMES.length ? VIGILE_FRAMES : ['vigile.gif']).map(loadImg);
-/* Auto del vigile: maggiolone.png rielaborato nello stile degli sprite di Poldo. */
-const maggioloneImg = loadImg(window.__MAGGIO_FRAME__ || 'maggiolone.png');
+const VIGILE_DURATIONS = window.__VIGILE_DURATIONS__ || [];
+const vigileImgs = VIGILE_FRAMES.map(loadImg);
+/* Auto del vigile: maggiolino_trasparente.png rielaborato nello stile degli sprite di Poldo. */
+const maggioloneImg = loadImg(window.__MAGGIO_FRAME__ || 'maggiolino_trasparente.png');
 /* La moglie del livello finale: 2 pose da moglie1.png + 1 da moglie2.png. */
 const WIFE_FRAMES = window.__WIFE_FRAMES__ || [];
 const WIFE_W = window.__WIFE_W__ || 0;
@@ -83,12 +83,15 @@ window.addEventListener('resize', fitCanvas);
 const keys = { left: false, right: false, up: false, down: false, jump: false };
 const KEYMAP = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'jump'
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+  Space: 'jump', ControlLeft: 'jump', ControlRight: 'jump'
 };
 
 function pressAction(code) {
   if (code === 'Enter' || code === 'NumpadEnter') {
-    if (state === 'title' || state === 'gameover' || state === 'victory') startGame();
+    if (state === 'letter') beginSecondRun();
+    else if (state === 'gameover') startGame(0, run);
+    else if (state === 'title' || state === 'victory') startGame();
   }
   if (code === 'KeyP' || code === 'Escape') {
     if (state === 'play') state = 'paused';
@@ -115,7 +118,11 @@ addEventListener('keydown', e => {
     return;
   }
   const a = KEYMAP[e.code];
-  if (a) { keys[a] = true; e.preventDefault(); }
+  if (a) {
+    keys[a] = true;
+    // Non bloccare Ctrl da solo: eviterebbe scorciatoie di sistema/browser.
+    if (e.code !== 'ControlLeft' && e.code !== 'ControlRight') e.preventDefault();
+  }
   if (!e.repeat) pressAction(e.code);
 });
 addEventListener('keyup', e => {
@@ -143,7 +150,31 @@ document.querySelectorAll('#touch button').forEach(btn => {
   btn.addEventListener('pointerleave', off);
 });
 
-/* ---------- Audio (WebAudio, nessun file) ---------- */
+// Su cellulare/tablet un tap sullo schermo fa saltare (e avvia/riprende).
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') {
+    if (state === 'letter') { ensureAudio(); beginSecondRun(); }
+    return;
+  }
+  ensureAudio();
+  if (state === 'letter') { beginSecondRun(); return; }
+  if (state === 'gameover') { startGame(0, run); return; }
+  if (state === 'title' || state === 'victory') { startGame(); return; }
+  if (state === 'paused') { state = 'play'; return; }
+  keys.jump = true;
+  e.preventDefault();
+});
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'touch') return;
+  keys.jump = false;
+  e.preventDefault();
+});
+canvas.addEventListener('pointercancel', e => {
+  if (e.pointerType !== 'touch') return;
+  keys.jump = false;
+});
+
+/* ---------- Audio (WebAudio + campioni per morte/game over) ---------- */
 let actx = null, muted = false;
 function ensureAudio() {
   if (!actx) {
@@ -166,10 +197,58 @@ function snd(freq, dur, type = 'square', vol = .07, slide = 0) {
   o.connect(g); g.connect(actx.destination);
   o.start(now); o.stop(now + dur + .02);
 }
+
+/* Campioni audio: uno casuale da "morte/" a ogni vita persa,
+   uno casuale da "game over/" quando le vite sono finite. */
+const SAMPLE_VOLUME = .7;
+function sampleAudio(src) {
+  const a = new Audio(encodeURI(src));
+  a.preload = 'auto';
+  a.volume = SAMPLE_VOLUME;
+  return a;
+}
+const DEATH_SOUNDS = [
+  'morte/1.mp3', 'morte/2.mp3', 'morte/3.mp3', 'morte/4.mp3', 'morte/5.mp3',
+  'morte/6.wav', 'morte/7.wav', 'morte/8.wav', 'morte/9.wav'
+].map(sampleAudio);
+const GAME_OVER_SOUNDS = [
+  'game over/cagatamondiale.mp3', 'game over/ricover.mp3', 'game over/sputo.mp3'
+].map(sampleAudio);
+
+function makeRandomSamplePlayer(pool, stopPools = []) {
+  let last = -1;
+  return () => {
+    if (muted || !pool.length) return;
+    let i = Math.floor(Math.random() * pool.length);
+    // Evita di ripetere subito lo stesso effetto.
+    if (pool.length > 1 && i === last) {
+      i = (i + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+    }
+    last = i;
+    const audio = pool[i];
+    for (const other of [pool, ...stopPools]) {
+      for (const a of other) {
+        if (a === audio) continue;
+        try { a.pause(); a.currentTime = 0; } catch (e) {}
+      }
+    }
+    try { audio.currentTime = 0; audio.play().catch(() => {}); } catch (e) {}
+  };
+}
+const playDeathSound = makeRandomSamplePlayer(DEATH_SOUNDS);
+const playGameOverSound = makeRandomSamplePlayer(GAME_OVER_SOUNDS, [DEATH_SOUNDS]);
+
+function stopAllSamples() {
+  for (const a of [...DEATH_SOUNDS, ...GAME_OVER_SOUNDS]) {
+    try { a.pause(); a.currentTime = 0; } catch (e) {}
+  }
+}
+
 const SFX = {
   jump:    () => snd(300, .16, 'square', .055, 280),
   collect: n => snd(480 + (n % 6) * 70, .18, 'triangle', .085, 200),
-  hit:     () => snd(190, .32, 'sawtooth', .09, -130),
+  death:    playDeathSound,
+  gameover: playGameOverSound,
   stomp:   () => snd(230, .12, 'square', .075, 160),
   bump:    () => snd(210, .14, 'square', .06, -70),
   fine:    () => { snd(880, .10, 'square', .05, 0); setTimeout(() => snd(660, .16, 'square', .05, -60), 90); },
@@ -200,8 +279,8 @@ const LEVELS = [
       [180, 250, 220, 24], [1030, 250, 210, 24]
     ],
     ladders: [
-      [350, 540, 24, 120], [650, 460, 24, 200], [990, 250, 24, 410],
-      [470, 330, 24, 130], [130, 400, 24, 140], [150, 250, 24, 150]
+      [150, 540, 24, 120], [450, 460, 24, 200], [1060, 250, 24, 410],
+      [586, 330, 24, 130], [286, 400, 24, 140], [210, 250, 24, 150]
     ],
     foods: [
       [220, 500, 'apple'], [290, 500, 'cake'], [500, 420, 'fish'], [600, 420, 'cheese'],
@@ -216,7 +295,7 @@ const LEVELS = [
       { x: 1080, y: 392, min: 1040, max: 1210, type: 'fire', speed: 1.6, float: true, baseY: 392 }
     ],
     hazards: [
-      ['spikes', 480, 660, 44], ['spikes', 880, 660, 44]
+      ['spikes', 520, 660, 44], ['spikes', 880, 660, 44]
     ],
     start: [95, 604], door: [1200, 580, 62, 80]
   },
@@ -230,14 +309,14 @@ const LEVELS = [
     },
     platforms: [
       [0, 660, 1280, 60],
-      [100, 550, 200, 24], [430, 480, 220, 24], [770, 560, 200, 24],
+      [140, 550, 200, 24], [430, 480, 220, 24], [770, 560, 200, 24],
       [1030, 450, 210, 24], [150, 400, 200, 24], [520, 350, 240, 24],
       [180, 250, 220, 24], [790, 250, 230, 24]
     ],
     ladders: [
-      [310, 550, 24, 110], [660, 480, 24, 180], [980, 560, 24, 100],
-      [1000, 450, 24, 210], [130, 400, 24, 150], [490, 350, 24, 130],
-      [150, 250, 24, 150], [760, 250, 24, 100]
+      [170, 550, 24, 110], [460, 480, 24, 180], [800, 560, 24, 100],
+      [1060, 450, 24, 210], [286, 400, 24, 150], [596, 350, 24, 130],
+      [210, 250, 24, 150], [916, 250, 24, 310]
     ],
     foods: [
       [170, 510, 'apple'], [250, 510, 'carrot'], [500, 440, 'cheese'], [580, 440, 'apple'],
@@ -252,7 +331,7 @@ const LEVELS = [
       { x: 1080, y: 420, min: 1040, max: 1210, type: 'snail', speed: 1.05 }
     ],
     hazards: [
-      ['spikes', 500, 660, 44], ['spikes', 900, 660, 44], ['spikes', 880, 560, 40],
+      ['spikes', 520, 660, 44], ['spikes', 900, 660, 44], ['spikes', 850, 560, 40],
       ['flame', 350, 660, 28], ['flame', 1170, 450, 28]
     ],
     scene: { signX: 945, carX: 975, vigileX: 1085 },
@@ -273,8 +352,8 @@ const LEVELS = [
       [1020, 300, 220, 24], [260, 240, 200, 24]
     ],
     ladders: [
-      [330, 560, 24, 100], [650, 470, 24, 190], [980, 300, 24, 360],
-      [100, 380, 24, 180], [530, 350, 24, 120], [200, 240, 24, 140]
+      [110, 560, 24, 100], [430, 470, 24, 190], [1050, 300, 24, 360],
+      [210, 380, 24, 180], [590, 350, 24, 120], [346, 240, 24, 140]
     ],
     foods: [
       [160, 520, 'croissant'], [260, 520, 'donut'], [460, 430, 'cake'], [560, 430, 'croissant'],
@@ -291,7 +370,7 @@ const LEVELS = [
     ],
     hazards: [
       ['spikes', 520, 660, 44], ['spikes', 780, 660, 44], ['spikes', 860, 550, 40],
-      ['flame', 620, 470, 28], ['flame', 1180, 440, 28],
+      ['flame', 520, 470, 28], ['flame', 1180, 440, 28],
       ['rocket', 280, 610, 280, 960, 2.4], ['rocket', 700, 272, 700, 1180, 2.0]
     ],
     start: [120, 604], door: [40, 580, 62, 80]
@@ -308,12 +387,12 @@ const LEVELS = [
       [0, 660, 1280, 60],
       [100, 540, 220, 24], [400, 460, 240, 24], [740, 540, 220, 24],
       [1010, 430, 230, 24], [180, 370, 200, 24], [520, 330, 240, 24],
-      [1020, 300, 220, 24], [300, 230, 220, 24], [640, 230, 200, 24]
+      [960, 300, 220, 24], [300, 230, 220, 24], [640, 230, 200, 24]
     ],
     ladders: [
-      [330, 540, 24, 120], [650, 460, 24, 200], [975, 540, 24, 120],
-      [990, 300, 24, 240], [150, 370, 24, 170], [500, 330, 24, 130],
-      [280, 230, 24, 140], [620, 230, 24, 100]
+      [130, 540, 24, 120], [430, 460, 24, 200], [770, 540, 24, 120],
+      [1050, 300, 24, 130], [256, 370, 24, 170], [550, 330, 24, 130],
+      [330, 230, 24, 140], [670, 230, 24, 100]
     ],
     foods: [
       [180, 500, 'chicken'], [270, 500, 'cake'], [480, 420, 'fish'], [580, 420, 'cheese'],
@@ -331,10 +410,10 @@ const LEVELS = [
     ],
     hazards: [
       ['spikes', 480, 660, 44], ['spikes', 880, 660, 44],
-      ['spikes', 1160, 430, 40], ['spikes', 300, 230, 40],
-      ['flame', 600, 460, 28], ['flame', 1020, 300, 28], ['flame', 180, 370, 28],
+      ['spikes', 1160, 430, 40], ['spikes', 440, 230, 40],
+      ['flame', 600, 460, 28], ['flame', 1140, 300, 28], ['flame', 180, 370, 28],
       ['rocket', 260, 610, 260, 1000, 2.8], ['rocket', 650, 200, 650, 1200, 2.5],
-      ['stalactite', 240, 394, 24, 34], ['stalactite', 600, 354, 24, 34],
+      ['stalactite', 320, 394, 24, 34], ['stalactite', 600, 354, 24, 34],
       ['stalactite', 1100, 324, 24, 34]
     ],
     // La moglie cammina avanti e indietro davanti alla porta e respinge Poldo.
@@ -343,18 +422,69 @@ const LEVELS = [
   }
 ];
 
+/* ---------- Seconda run: livelli rimixati e un po' più cattivi ----------
+   Gli elementi del percorso vengono specchiati (piattaforme, scale, cibo,
+   nemici e trappole), restano invece invariati partenza, porta, scena e moglie.
+   Nemici, razzi e moglie si muovono più veloci e ci sono due trappole in più. */
+const HARD_SPEED = 1.18;
+const HARD_EXTRA = [
+  [['spikes', 640, 660, 44], ['flame', 1010, 660, 28]],
+  [['spikes', 620, 660, 44], ['flame', 1010, 660, 28]],
+  [['spikes', 660, 660, 44], ['flame', 1000, 660, 28]],
+  [['spikes', 660, 660, 44], ['flame', 930, 660, 28]]
+];
+
+function mirrorHazard(h) {
+  if (h[0] === 'rocket') {
+    // [tipo, x, y, minimo, massimo, velocità] con larghezza fissa 38.
+    return [h[0], W - h[1] - 38, h[2], W - h[4] - 38, W - h[3] - 38, h[5] * 1.15];
+  }
+  if (h[0] === 'stalactite') {
+    return [h[0], W - h[1] - h[3], h[2], h[3], h[4]];
+  }
+  return [h[0], W - h[1] - h[3], h[2], h[3]];
+}
+
+function makeHardLevel(base, extra) {
+  const hard = {
+    ...base,
+    platforms: base.platforms.map(([x, y, w, h]) => [W - x - w, y, w, h]),
+    ladders: base.ladders.map(([x, y, w, h]) => [W - x - w, y, w, h]),
+    foods: base.foods.map(([x, y, type]) => [W - x, y, type]),
+    enemies: base.enemies.map(e => {
+      const w = 46; // stessa larghezza di collisione usata da prepLevel
+      return {
+        ...e,
+        x: W - e.x - w,
+        min: W - e.max - w,
+        max: W - e.min - w,
+        speed: e.speed * HARD_SPEED
+      };
+    }),
+    hazards: [...base.hazards.map(mirrorHazard), ...extra]
+  };
+  if (base.wife) {
+    hard.wife = { ...base.wife, speed: base.wife.speed * 1.15 };
+  }
+  return hard;
+}
+
+const LEVELS_HARD = LEVELS.map((base, i) => makeHardLevel(base, HARD_EXTRA[i]));
+
 /* ---------- Stato di gioco ---------- */
-let state = 'title'; // title | play | paused | levelclear | gameover | victory
+let state = 'title'; // title | play | paused | levelclear | letter | gameover | victory
 let levelIndex = 0, level = null;
 let plats = [], ladders = [], foods = [], enemies = [], hazards = [], particles = [], texts = [];
 let door = null, player = null, scene = null, wife = null;
 let score = 0, hiScore = +(localStorage.getItem('chubbyHi') || 0);
 let lives = 3, collected = 0, doorOpen = false;
+let run = 0, letterTimer = 0;
 let time = 0, clearTimer = 0, shake = 0, flash = 0;
 
 function prepLevel(i) {
+  const levels = run === 0 ? LEVELS : LEVELS_HARD;
   levelIndex = i;
-  level = LEVELS[i];
+  level = levels[i];
   plats = level.platforms.map(p => ({ x: p[0], y: p[1], w: p[2], h: p[3] }));
   ladders = level.ladders.map(l => ({ x: l[0], y: l[1], w: l[2], h: l[3] }));
   foods = level.foods.map((f, n) => ({ x: f[0], y: f[1], type: f[2], got: false, phase: n * .9 }));
@@ -392,13 +522,21 @@ function prepLevel(i) {
   collected = 0; doorOpen = false; shake = 0; flash = 0;
 }
 
-function startGame(startAt = 0) {
+function startGame(startAt = 0, startRun = 0) {
   ensureAudio();
+  stopAllSamples();
   startMusic();
+  run = startRun;
   score = 0; lives = 3;
   prepLevel(startAt);
   state = 'play';
   SFX.clear();
+}
+
+// Dopo il messaggio del programmatore si riparte da capo, più arrabbiati.
+function beginSecondRun() {
+  if (state !== 'letter') return;
+  startGame(0, 1);
 }
 
 /* ---------- Utility ---------- */
@@ -601,7 +739,7 @@ function updateHazards() {
 function updateScene() {
   if (!scene || !vigileImgs.length) return;
 
-  // Animazione del vigile: il GIF ha 9 frame rapidi e un finale lungo.
+  // Animazione del vigile: 30 fotogrammi da vigile_graz_trasparente.mp4.
   scene.frameTime += STEP;
   const dur = VIGILE_DURATIONS[scene.frame] || 200;
   if (scene.frameTime >= dur) {
@@ -705,12 +843,13 @@ function damage(force = false) {
   lives--;
   player.invuln = 120;
   shake = 15; flash = 12;
-  SFX.hit();
   burst(player.x + player.w / 2, player.y + player.h / 2, '#ff6b6b', 22);
   if (lives <= 0) {
+    SFX.gameover();
     saveScore();
     state = 'gameover';
   } else {
+    SFX.death();
     player.x = level.start[0]; player.y = level.start[1];
     player.vx = 0; player.vy = 0; player.climbing = false;
     player.fallTop = player.y;
@@ -780,8 +919,11 @@ function update() {
     clearTimer--;
     if (clearTimer <= 0) {
       if (levelIndex + 1 < LEVELS.length) { prepLevel(levelIndex + 1); state = 'play'; }
+      else if (run === 0) { state = 'letter'; letterTimer = 0; SFX.win(); saveScore(); }
       else { state = 'victory'; SFX.win(); saveScore(); }
     }
+  } else if (state === 'letter') {
+    letterTimer++;
   }
   updateParticles();
 }
@@ -1422,8 +1564,8 @@ function drawHUD() {
   ctx.textAlign = 'left'; ctx.fillStyle = '#ffe1a0';
   ctx.font = 'bold 21px Trebuchet MS, sans-serif';
   ctx.fillText(level.name, 18, 32);
-  ctx.font = '13px Trebuchet MS, sans-serif'; ctx.fillStyle = '#d8c8ee';
-  ctx.fillText(`Livello ${levelIndex + 1}/${LEVELS.length}  ·  ${level.tip}`, 18, 53);
+  ctx.font = '13px Trebuchet MS, sans-serif'; ctx.fillStyle = run === 0 ? '#d8c8ee' : '#ffb27a';
+  ctx.fillText(`${run === 0 ? '' : 'SECONDA RUN  ·  '}Livello ${levelIndex + 1}/${LEVELS.length}  ·  ${level.tip}`, 18, 53);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#fff4d0'; ctx.font = 'bold 26px Trebuchet MS, sans-serif';
@@ -1549,7 +1691,7 @@ function drawTitle() {
 
   ctx.font = 'bold 16px Trebuchet MS, sans-serif'; ctx.fillStyle = '#ffd98a';
   ctx.fillText('FRECCE / WASD  muoviti e sali sulle scale', W / 2, 594);
-  ctx.fillText('SPAZIO  salta  ·  GIÙ  scendi  ·  P  pausa  ·  M  audio', W / 2, 616);
+  ctx.fillText('SPAZIO / CTRL  salta  ·  GIÙ  scendi  ·  P  pausa  ·  M  audio', W / 2, 616);
   ctx.fillStyle = '#c9b8e8'; ctx.font = '14px Trebuchet MS, sans-serif';
   ctx.fillText('Raccogli tutto → la porta si apre → raggiungila per passare livello', W / 2, 640);
   ctx.fillText(`RECORD: ${String(hiScore).padStart(6, '0')}`, W / 2, 664);
@@ -1574,6 +1716,84 @@ function drawOverlay(title, subtitle, color) {
   ctx.fillStyle = '#ffd98a'; ctx.font = 'bold 18px Trebuchet MS, sans-serif';
   ctx.fillText('PREMI  INVIO  PER RIPARTIRE', W / 2, 440); ctx.restore();
 }
+function wrapCanvasText(text, maxWidth, font) {
+  ctx.save();
+  ctx.font = font;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(/\s+/)) {
+    const test = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(test).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  return lines;
+}
+
+const LETTER_TEXT = 'Carissimo Poldo, siccome insulti il programmatore ogni volta che muori, ' +
+  'sei condannato a rifare tutto dall\'inizio con un livello di difficoltà ancora maggiore. ' +
+  'Sii più gentile la prossima volta ;)';
+const LETTER_SIGNATURE = 'Con affetto, Tomnicist.';
+
+function drawLetter() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(14,6,28,.64)'; ctx.fillRect(0, 0, W, H);
+
+  const bx = 150, by = 92, bw = 980, bh = 452, r = 30;
+  const pcx = player ? player.x + player.w / 2 : W / 2;
+  const tipX = Math.max(bx + 120, Math.min(bx + bw - 120, pcx));
+  const tipY = Math.min(H - 34, player ? player.y + player.h + 34 : 620);
+  const tailRight = Math.min(bx + bw - r - 20, tipX + 26);
+  const tailLeft = Math.max(bx + r + 20, tipX - 26);
+
+  // Fumetto con la coda che punta verso Poldo.
+  ctx.beginPath();
+  ctx.moveTo(bx + r, by);
+  ctx.arcTo(bx + bw, by, bx + bw, by + bh, r);
+  ctx.arcTo(bx + bw, by + bh, bx, by + bh, r);
+  ctx.lineTo(tailRight, by + bh);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(tailLeft, by + bh);
+  ctx.arcTo(bx, by + bh, bx, by, r);
+  ctx.arcTo(bx, by, bx + bw, by, r);
+  ctx.closePath();
+
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12;
+  ctx.fillStyle = '#fff7d6'; ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = '#2b134c'; ctx.lineWidth = 6; ctx.stroke();
+
+  // Titolo del messaggio.
+  ctx.textAlign = 'center'; ctx.fillStyle = '#a2303f';
+  ctx.font = 'bold 19px Trebuchet MS, sans-serif';
+  ctx.fillText('MESSAGGIO DAL PROGRAMMATORE', W / 2, by + 54);
+  star(bx + 62, by + 48, 8, 3.6, 5, .3); ctx.fillStyle = '#f2a93b'; ctx.fill();
+  star(bx + bw - 62, by + 48, 8, 3.6, 5, .3); ctx.fill();
+
+  // Testo del messaggio.
+  const font = '22px Trebuchet MS, sans-serif';
+  const lines = wrapCanvasText(LETTER_TEXT, bw - 140, font);
+  ctx.textAlign = 'left'; ctx.font = font; ctx.fillStyle = '#2b134c';
+  let ty = by + 112;
+  for (const line of lines) { ctx.fillText(line, bx + 72, ty); ty += 36; }
+
+  // Firma.
+  ctx.textAlign = 'right'; ctx.fillStyle = '#8b2f54';
+  ctx.font = 'italic bold 23px Trebuchet MS, sans-serif';
+  ctx.fillText(LETTER_SIGNATURE, bx + bw - 72, ty + 16);
+
+  // Invito a continuare.
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7a5a2e';
+  ctx.font = 'bold 15px Trebuchet MS, sans-serif';
+  ctx.fillText('PREMI INVIO O TOCCA PER RICOMINCIARE', W / 2, by + bh - 28);
+  ctx.restore();
+}
+
 function drawPause() {
   ctx.save(); ctx.fillStyle = 'rgba(14,6,28,.55)'; ctx.fillRect(0, 0, W, H); ctx.restore();
   panel(430, 260, 420, 190);
@@ -1591,7 +1811,14 @@ function drawLevelClear() {
   ctx.fillStyle = '#ffd98a'; ctx.font = 'bold 20px Trebuchet MS, sans-serif';
   ctx.fillText(`PUNTEGGIO  ${String(score).padStart(6, '0')}`, W / 2, 390);
   ctx.fillStyle = '#c9b8e8'; ctx.font = '16px Trebuchet MS, sans-serif';
-  ctx.fillText('Prepara il prossimo piatto...', W / 2, 430); ctx.restore();
+  const lastLevel = levelIndex + 1 === LEVELS.length;
+  ctx.fillText(
+    lastLevel
+      ? (run === 0 ? 'Il programmatore ha un messaggio per te...' : 'Il banchetto è servito, per davvero!')
+      : 'Prepara il prossimo piatto...',
+    W / 2, 430
+  );
+  ctx.restore();
 }
 
 /* ---------- Render principale ---------- */
@@ -1620,8 +1847,15 @@ function render() {
 
     if (state === 'paused') drawPause();
     else if (state === 'levelclear') drawLevelClear();
+    else if (state === 'letter') drawLetter();
     else if (state === 'gameover') drawOverlay('GAME OVER', `Hai raccolto ${collected} prelibatezze · Punteggio ${score}`, '#ff7b7b');
-    else if (state === 'victory') drawOverlay('BANCHETTO SERVITO!', `Hai completato tutti i livelli · Punteggio ${score} · Record ${hiScore}`, '#ffe17a');
+    else if (state === 'victory') drawOverlay(
+      'BANCHETTO SERVITO!',
+      run === 0
+        ? `Hai completato tutti i livelli · Punteggio ${score} · Record ${hiScore}`
+        : `Hai superato anche la seconda run · Punteggio ${score} · Record ${hiScore}`,
+      '#ffe17a'
+    );
   }
   ctx.restore();
 

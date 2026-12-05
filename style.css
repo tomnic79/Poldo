@@ -63,6 +63,7 @@ html, body {
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
+  z-index: 2;
 }
 .dpad, .actions { display: flex; gap: 10px; pointer-events: auto; }
 #touch button {
@@ -82,4 +83,6 @@ html, body {
 
 @media (pointer: coarse) {
   #touch { display: flex; }
+  #stage { touch-action: manipulation; }
+  #game { touch-action: none; }
 }

@@ -1,9 +1,9 @@
 # Poldo HD — Il banchetto dei colori
 
 Tributo amatoriale in 2D ad alta risoluzione al platformer per Amiga **Chubby Gristle** (Grandslam Interactive, 1988).
-Il personaggio usa i fotogrammi di `main.jpg`, il vigile del secondo livello usa `vigile.gif`
-e il maggiolone usa `maggiolone.png`; entrambi sono rielaborati con la stessa palette e la
-stessa risoluzione degli sprite del protagonista. La moglie del livello finale usa le pose di
+Il personaggio usa i fotogrammi di `main.jpg`, il vigile del secondo livello usa i frame di
+`vigile_graz_trasparente.mp4` e il maggiolone usa `maggiolino_trasparente.png`; entrambi sono
+rielaborati con la stessa palette e la stessa risoluzione degli sprite del protagonista. La moglie del livello finale usa le pose di
 `moglie1.png` e `moglie2.png`, scontornate e ridotte con gli stessi criteri. Dopo tre oggetti
 mangiati Poldo passa alle pose "grasso" di `grasso2.png`. La musica è
 `theme.mp3` in loop. Gli altri sprite (nemici, cibo, porte, piattaforme) e gli sfondi sono
@@ -27,7 +27,7 @@ poi visita `http://localhost:8000`.
 | Azione | Tasti |
 | --- | --- |
 | Movimento | `←` `→` oppure `A` `D` |
-| Salta | `Spazio` |
+| Salta | `Spazio` oppure `Ctrl` |
 | Sale / scende dalle scale | `↑` / `↓` oppure `W` / `S` |
 | Pausa | `P` oppure `Esc` |
 | Ricomincia il livello | `R` |
@@ -39,7 +39,7 @@ Arrivati in fondo a una scala il personaggio si stacca automaticamente dal ripia
 camminare: per riagganciarsi basta rilasciare e premere di nuovo `↓` (o `↑`). Quando due
 scale si sovrappongono viene scelta quella effettivamente più vicina al personaggio.
 
-Su dispositivi touch compaiono pulsanti virtuali in basso allo schermo.
+Su dispositivi touch compaiono pulsanti virtuali in basso allo schermo (incluso **SALTA**), e puoi anche fare **tap** sullo schermo per saltare.
 
 ## Obiettivo
 
@@ -48,18 +48,30 @@ la porta si apre. Raggiungila per passare al piatto successivo. Attento ai topi,
 alle api, ai fantasmi e a tutte le trappole: puoi schiacciare la maggior parte dei
 nemici saltandoci sopra, ma **non** punte, fiamme, razzi e stalattiti.
 
+Superare il quarto livello la prima volta non basta: compare un messaggio del
+programmatore e si riparte dal primo livello in una **seconda run**. Qui piattaforme,
+scale, cibo, nemici e trappole sono in posizioni diverse, i nemici sono più veloci e
+ci sono due trappole in più per livello. Solo completando anche questa run il gioco
+è davvero finito.
+
 ## Contenuti
 
 - 4 livelli con tavolozze e sfondi animati diversi:
   **La Cucina Reale**, **Il Giardino Incantato**, **La Panetteria Dorata**,
   **La Sala del Banchetto**. Le trappole aumentano di livello in livello: prime
   punte, poi fiamme, razzi mobili e infine stalattiti.
-- Nel Giardino Incantato il maggiolone (`maggiolone.png`) è parcheggiato in divieto
-  di sosta: il vigile animato (`vigile.gif`) scrive la multa e, se passi accanto alla macchina,
+- Nel Giardino Incantato il maggiolone (`maggiolino_trasparente.png`) è parcheggiato in divieto
+  di sosta: il vigile animato (`vigile_graz_trasparente.mp4`) scrive la multa e, se passi accanto alla macchina,
   ti addebita 150 punti. Non costa una vita e puoi tornare a ripassare più tardi.
 - Nella Sala del Banchetto, davanti alla porta, la moglie (`moglie1.png` e `moglie2.png`)
   cammina avanti e indietro per impedirti l'ingresso: se la tocchi ti respinge e ti toglie
   80 punti, ma puoi scavalarla con un salto ben calcolato.
+- Il vigile (30 fotogrammi da `vigile_graz_trasparente.mp4`) e il maggiolino
+  (`maggiolino_trasparente.png`) sono scontornati con gli stessi criteri ottimali degli
+  altri sprite: sfondo rimosso con flood fill, alpha binario (solo 0 o 255), nessun alone,
+  colori del bordo estesi sotto la trasparenza prima del ridimensionamento. Il vigile usa
+  una tela fissa di 105×190 px e il maggiolino di 140×128 px, con la stessa palette di 30
+  colori della scena.
 - Fotogrammi del personaggio: 6 frame della corsa e 4 del salto da `main.jpg`; 4 frame
   della scala da `sale-ok.jpg`, con gli stessi criteri di scontorno. Rumore JPEG rimosso,
   frangia chiara del bordo eliminata, nessun alone bianco attorno alla sagoma; il bordo è
@@ -88,7 +100,8 @@ nemici saltandoci sopra, ma **non** punte, fiamme, razzi e stalattiti.
   proceduralmente; tutte le scritte stanno sotto l'immagine.
 - Nemici, trappole, cibo, porte e piattaforme: grafica procedurale in canvas,
   come nella primissima versione del remake. Sfondi HD con parallasse e particelle.
-- Effetti sonori generati con WebAudio e record salvato in `localStorage`.
+- Effetti sonori generati con WebAudio; a ogni vita persa viene riprodotto a caso un
+  suono da `morte/`, mentre al game over uno da `game over/`. Record salvato in `localStorage`.
 - 3 vite, punteggio, bonus di fine livello e schermata di vittoria. Le cadute oltre
   **280 px** di altezza costano una vita; i salti normali e le discese brevi sono sicuri.
   Il personaggio è confinato dentro i bordi del livello e non può uscire dallo schermo.
