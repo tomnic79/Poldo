@@ -49,6 +49,8 @@ const WIFE_FRAMES = window.__WIFE_FRAMES__ || [];
 const WIFE_W = window.__WIFE_W__ || 0;
 const WIFE_H = window.__WIFE_H__ || 104;
 const wifeImgs = WIFE_FRAMES.map(loadImg);
+/* Posa della moglie quando si ferma per lasciar passare Poldo (moglie-passa.jpg). */
+const wifePassImg = window.__WIFE_PASS__ ? loadImg(window.__WIFE_PASS__) : null;
 
 /* Musica: theme.mp3 in loop, esattamente come fornita */
 let musicEl = null;
@@ -90,8 +92,9 @@ const KEYMAP = {
 function pressAction(code) {
   if (code === 'Enter' || code === 'NumpadEnter') {
     if (state === 'letter') beginSecondRun();
+    else if (state === 'finalletter') startGame();
     else if (state === 'gameover') startGame(0, run);
-    else if (state === 'title' || state === 'victory') startGame();
+    else if (state === 'title') startGame();
   }
   if (code === 'KeyP' || code === 'Escape') {
     if (state === 'play') state = 'paused';
@@ -113,7 +116,7 @@ addEventListener('keydown', e => {
     comboHeld.add(e.code);
     if (!comboDone && FINAL_COMBO.every(c => comboHeld.has(c))) {
       comboDone = true;
-      startGame(LEVELS.length - 1);
+      startFinaleShortcut();
     }
     return;
   }
@@ -154,12 +157,14 @@ document.querySelectorAll('#touch button').forEach(btn => {
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch') {
     if (state === 'letter') { ensureAudio(); beginSecondRun(); }
+    if (state === 'finalletter') { ensureAudio(); startGame(); }
     return;
   }
   ensureAudio();
   if (state === 'letter') { beginSecondRun(); return; }
+  if (state === 'finalletter') { startGame(); return; }
   if (state === 'gameover') { startGame(0, run); return; }
-  if (state === 'title' || state === 'victory') { startGame(); return; }
+  if (state === 'title') { startGame(); return; }
   if (state === 'paused') { state = 'play'; return; }
   keys.jump = true;
   e.preventDefault();
@@ -251,6 +256,7 @@ const SFX = {
   gameover: playGameOverSound,
   stomp:   () => snd(230, .12, 'square', .075, 160),
   bump:    () => snd(210, .14, 'square', .06, -70),
+  pass:    () => { snd(660, .12, 'triangle', .06); setTimeout(() => snd(990, .20, 'triangle', .06), 110); },
   fine:    () => { snd(880, .10, 'square', .05, 0); setTimeout(() => snd(660, .16, 'square', .05, -60), 90); },
   clear:   () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => snd(f, .28, 'triangle', .08), i * 115)),
   win:     () => [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => snd(f, .34, 'triangle', .075), i * 130))
@@ -377,7 +383,7 @@ const LEVELS = [
   },
   {
     name: 'La Sala del Banchetto', theme: 'banquet',
-    tip: 'Stalattiti, razzi e fiamme: e davanti alla porta c\'è la moglie!',
+    tip: 'Stalattiti e razzi: la moglie si sposta solo se raggiungi 5000 punti.',
     palette: {
       sky: ['#3b1e6e', '#7b3fa0'], far: '#5b2c8c', mid: '#42206e', near: '#2b134c',
       top: '#ffd76e', side: '#6b3fa0', line: '#452470', ladder: '#e0b45c',
@@ -472,7 +478,7 @@ function makeHardLevel(base, extra) {
 const LEVELS_HARD = LEVELS.map((base, i) => makeHardLevel(base, HARD_EXTRA[i]));
 
 /* ---------- Stato di gioco ---------- */
-let state = 'title'; // title | play | paused | levelclear | letter | gameover | victory
+let state = 'title'; // title | play | paused | levelclear | letter | finalletter | gameover
 let levelIndex = 0, level = null;
 let plats = [], ladders = [], foods = [], enemies = [], hazards = [], particles = [], texts = [];
 let door = null, player = null, scene = null, wife = null;
@@ -509,9 +515,24 @@ function prepLevel(i) {
   } : null;
   wife = level.wife ? {
     ...level.wife,
-    dir: 1, frame: 0, frameTime: 0, hitCd: 0
+    dir: 1, frame: 0, frameTime: 0, hitCd: 0, open: false
   } : null;
   door = { x: level.door[0], y: level.door[1], w: level.door[2], h: level.door[3] };
+  if (wife) {
+    // Quando si arrende, la moglie si ferma subito dopo le punte più vicine
+    // alla porta alla sua sinistra, restando ben visibile e girata verso la porta.
+    let spikeEdge = null;
+    for (const h of hazards) {
+      // Solo le punte a terra, allo stesso livello dei piedi della moglie.
+      if (h.type !== 'spikes' || Math.abs(h.y - (wife.y + wife.h)) > 4) continue;
+      if (h.x + h.w > door.x) continue;
+      if (spikeEdge === null || h.x + h.w > spikeEdge) spikeEdge = h.x + h.w;
+    }
+    const halfSprite = (WIFE_W || 163) / 2;
+    wife.stop = spikeEdge === null
+      ? door.x - wife.w - 80
+      : Math.min(door.x - wife.w - 4, spikeEdge + halfSprite - 25);
+  }
   player = {
     x: level.start[0], y: level.start[1], w: 44, h: 56,
     vx: 0, vy: 0, face: 1, onGround: false, climbing: false,
@@ -527,10 +548,19 @@ function startGame(startAt = 0, startRun = 0) {
   stopAllSamples();
   startMusic();
   run = startRun;
-  score = 0; lives = 3;
+  // La seconda run è più dura ma dà cinque vite invece di tre.
+  score = 0; lives = run === 0 ? 3 : 5;
   prepLevel(startAt);
   state = 'play';
   SFX.clear();
+}
+
+// Il trucco Ctrl+R+O+B porta al livello finale senza azzerare il punteggio
+// accumulato nella partita in corso.
+function startFinaleShortcut() {
+  const keptScore = score;
+  startGame(LEVELS.length - 1, run);
+  score = keptScore;
 }
 
 // Dopo il messaggio del programmatore si riparte da capo, più arrabbiati.
@@ -767,7 +797,8 @@ function updateScene() {
 }
 
 function wifeRect() {
-  return wife ? { x: wife.x, y: wife.y, w: wife.w, h: wife.h } : null;
+  // Quando ha deciso di lasciar passare, non fa più da muro.
+  return wife && !wife.open ? { x: wife.x, y: wife.y, w: wife.w, h: wife.h } : null;
 }
 
 function updateWife() {
@@ -780,12 +811,33 @@ function updateWife() {
     wife.frame = (wife.frame + 1) % wifeImgs.length;
   }
 
-  wife.x += wife.dir * wife.speed;
-  if (wife.x < wife.min) { wife.x = wife.min; wife.dir = 1; }
-  if (wife.x > wife.max) { wife.x = wife.max; wife.dir = -1; }
+  if (score >= 5000) {
+    // Con almeno 5000 punti la moglie si arrende: cammina fino a fermarsi
+    // subito dopo le punte, poi si gira verso la porta con la scopa in mano.
+    if (!wife.open) {
+      wife.open = true;
+      floatText(door.x - 120, door.y - 56, 'PUOI PASSARE!', '#9be7a0');
+      SFX.pass();
+    }
+    if (wife.x > wife.stop + 0.5) {
+      wife.dir = -1;
+      wife.x = Math.max(wife.stop, wife.x - wife.speed);
+    } else if (wife.x < wife.stop - 0.5) {
+      wife.dir = 1;
+      wife.x = Math.min(wife.stop, wife.x + wife.speed);
+    } else {
+      wife.x = wife.stop;
+      wife.dir = 1; // girata verso la porta
+    }
+  } else {
+    wife.open = false;
+    wife.x += wife.dir * wife.speed;
+    if (wife.x < wife.min) { wife.x = wife.min; wife.dir = 1; }
+    if (wife.x > wife.max) { wife.x = wife.max; wife.dir = -1; }
+  }
   if (wife.hitCd > 0) wife.hitCd--;
 
-  if (state !== 'play' || player.invuln > 0) return;
+  if (state !== 'play' || player.invuln > 0 || wife.open) return;
 
   // La moglie fa da muro mobile davanti alla porta: urtarla costa punti
   // e allontana Poldo, ma un salto ben calcolato la scavalca.
@@ -875,7 +927,9 @@ function checkFoodAndDoor() {
     }
   }
   const wr = wifeRect();
-  const blockedByWife = wr && overlap(player, wr);
+  // Al quarto livello la moglie sbarra la porta finché il punteggio non
+  // arriva a 5000: solo allora si sposta e lascia passare.
+  const blockedByWife = (wife && !wife.open) || (wr && overlap(player, wr));
   // Si entra dalla porta solo con i piedi a terra: non si può sgusciare
   // dentro in volo passando sopra la moglie.
   const atDoorBottom = player.y + player.h >= door.y + door.h - 6;
@@ -920,7 +974,7 @@ function update() {
     if (clearTimer <= 0) {
       if (levelIndex + 1 < LEVELS.length) { prepLevel(levelIndex + 1); state = 'play'; }
       else if (run === 0) { state = 'letter'; letterTimer = 0; SFX.win(); saveScore(); }
-      else { state = 'victory'; SFX.win(); saveScore(); }
+      else { state = 'finalletter'; SFX.win(); saveScore(); }
     }
   } else if (state === 'letter') {
     letterTimer++;
@@ -1341,7 +1395,13 @@ function drawScene() {
 
 function drawWife() {
   if (!wife || !wifeImgs.length) return;
-  const im = wifeImgs[wife.frame % wifeImgs.length];
+  // Solo quando si è fermata per lasciar passare usa la posa dedicata:
+  // mentre raggiunge il punto continua il ciclo di camminata.
+  const atStop = wife.open && Math.abs(wife.x - wife.stop) < .75;
+  const passIm = atStop ? wifePassImg : null;
+  const im = (passIm && passIm.complete && passIm.naturalWidth)
+    ? passIm
+    : wifeImgs[wife.frame % wifeImgs.length];
   if (!im || !im.complete || !im.naturalWidth) return;
   const h = WIFE_H || 104;
   const w = WIFE_W || h * im.naturalWidth / im.naturalHeight;
@@ -1574,7 +1634,8 @@ function drawHUD() {
   ctx.fillText(`RECORD ${String(hiScore).padStart(6, '0')}`, W / 2, 56);
 
   ctx.textAlign = 'right';
-  for (let i = 0; i < 3; i++) drawHeart(W - 30 - i * 34, 24, i < lives ? '#ff5f7a' : 'rgba(255,255,255,.18)');
+  const heartSlots = run === 0 ? 3 : 5;
+  for (let i = 0; i < heartSlots; i++) drawHeart(W - 30 - i * 34, 24, i < lives ? '#ff5f7a' : 'rgba(255,255,255,.18)');
   ctx.font = 'bold 16px Trebuchet MS, sans-serif'; ctx.fillStyle = '#fff0c8';
   ctx.fillText(`CIBO ${collected}/${foods.length}  ·  M audio  P pausa  R ricomincia`, W - 18, 62);
   ctx.restore();
@@ -1740,7 +1801,12 @@ const LETTER_TEXT = 'Carissimo Poldo, siccome insulti il programmatore ogni volt
   'Sii più gentile la prossima volta ;)';
 const LETTER_SIGNATURE = 'Con affetto, Tomnicist.';
 
-function drawLetter() {
+// Messaggio che compare dopo la vittoria della seconda run.
+const FINAL_TEXT = 'Bravissimo, hai mangiato tutto e sei diventato il re Poldo, ' +
+  'tua moglie ti ha creato un trono di salsicce e potrai per sempre mangiare ' +
+  'in pace d\'ora in poi. Burp!';
+
+function drawProgrammerBubble(text, signature, hint) {
   ctx.save();
   ctx.fillStyle = 'rgba(14,6,28,.64)'; ctx.fillRect(0, 0, W, H);
 
@@ -1777,7 +1843,7 @@ function drawLetter() {
 
   // Testo del messaggio.
   const font = '22px Trebuchet MS, sans-serif';
-  const lines = wrapCanvasText(LETTER_TEXT, bw - 140, font);
+  const lines = wrapCanvasText(text, bw - 140, font);
   ctx.textAlign = 'left'; ctx.font = font; ctx.fillStyle = '#2b134c';
   let ty = by + 112;
   for (const line of lines) { ctx.fillText(line, bx + 72, ty); ty += 36; }
@@ -1785,13 +1851,21 @@ function drawLetter() {
   // Firma.
   ctx.textAlign = 'right'; ctx.fillStyle = '#8b2f54';
   ctx.font = 'italic bold 23px Trebuchet MS, sans-serif';
-  ctx.fillText(LETTER_SIGNATURE, bx + bw - 72, ty + 16);
+  ctx.fillText(signature, bx + bw - 72, ty + 16);
 
   // Invito a continuare.
   ctx.textAlign = 'center'; ctx.fillStyle = '#7a5a2e';
   ctx.font = 'bold 15px Trebuchet MS, sans-serif';
-  ctx.fillText('PREMI INVIO O TOCCA PER RICOMINCIARE', W / 2, by + bh - 28);
+  ctx.fillText(hint, W / 2, by + bh - 28);
   ctx.restore();
+}
+
+function drawLetter() {
+  drawProgrammerBubble(LETTER_TEXT, LETTER_SIGNATURE, 'PREMI INVIO O TOCCA PER RICOMINCIARE');
+}
+
+function drawFinalLetter() {
+  drawProgrammerBubble(FINAL_TEXT, LETTER_SIGNATURE, 'FINE · PREMI INVIO PER UNA NUOVA PARTITA');
 }
 
 function drawPause() {
@@ -1814,7 +1888,7 @@ function drawLevelClear() {
   const lastLevel = levelIndex + 1 === LEVELS.length;
   ctx.fillText(
     lastLevel
-      ? (run === 0 ? 'Il programmatore ha un messaggio per te...' : 'Il banchetto è servito, per davvero!')
+      ? (run === 0 ? 'Il programmatore ha un messaggio per te...' : 'Il programmatore ha un ultimo messaggio per te...')
       : 'Prepara il prossimo piatto...',
     W / 2, 430
   );
@@ -1848,14 +1922,8 @@ function render() {
     if (state === 'paused') drawPause();
     else if (state === 'levelclear') drawLevelClear();
     else if (state === 'letter') drawLetter();
+    else if (state === 'finalletter') drawFinalLetter();
     else if (state === 'gameover') drawOverlay('GAME OVER', `Hai raccolto ${collected} prelibatezze · Punteggio ${score}`, '#ff7b7b');
-    else if (state === 'victory') drawOverlay(
-      'BANCHETTO SERVITO!',
-      run === 0
-        ? `Hai completato tutti i livelli · Punteggio ${score} · Record ${hiScore}`
-        : `Hai superato anche la seconda run · Punteggio ${score} · Record ${hiScore}`,
-      '#ffe17a'
-    );
   }
   ctx.restore();
 
