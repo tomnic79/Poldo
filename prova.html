@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Poldo HD — Prova livello</title>
+<link rel="stylesheet" href="style.css">
+<script src="touch_ui.js"></script>
+</head>
+<body>
+  <div id="wrap">
+    <div id="stage">
+      <canvas id="game" width="1280" height="720" aria-label="Poldo HD — prova livello"></canvas>
+      <div id="touch" aria-hidden="true">
+        <div class="dpad">
+          <button data-key="left"  aria-label="Sinistra">&#9664;</button>
+          <button data-key="right" aria-label="Destra">&#9654;</button>
+        </div>
+        <div class="actions">
+          <button data-key="down"  aria-label="Giù / Scendi">&#9660;</button>
+          <button data-key="up"    aria-label="Su / Scala">&#9650;</button>
+          <button data-key="jump" class="jump" aria-label="Salta">SALTA</button>
+        </div>
+      </div>
+    </div>
+    <p class="footer">Prova del livello dall'editor &middot; Invio per iniziare &middot; R ricomincia &middot; finito il livello si riparte da capo</p>
+  </div>
+  <script>
+    // Il livello arriva dall'editor nell'indirizzo (dopo il #), così funziona anche aprendo i file dal disco.
+    (function () {
+      try {
+        var raw = decodeURIComponent(location.hash.slice(1));
+        var data = JSON.parse(raw);
+        window.__POLDO_TEST_LEVEL__ = data.level;
+        window.__POLDO_TEST_RUN__ = !!data.hardRun;
+      } catch (e) {
+        document.querySelector('.footer').textContent = 'Nessun livello da provare: apri questa pagina dal pulsante "Prova" dell\'editor.';
+      }
+    })();
+  </script>
+  <script src="main_frames.js"></script>
+  <script src="fat_frames.js"></script>
+  <script src="fat3_frames.js"></script>
+  <script src="scene_frames.js"></script>
+  <script src="wife_frames.js"></script>
+  <script src="pld.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

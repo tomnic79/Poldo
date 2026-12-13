@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poldo HD — Editor di livelli</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #120d20; color: #f1e6d0;
+    font: 13px/1.35 "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 260px 1fr 300px;
+    grid-template-areas: "bar bar bar" "left main right" "status status status";
+    height: 100vh; overflow: hidden;
+  }
+  #bar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    padding: 8px 10px; background: #1f1534; border-bottom: 1px solid #3b2b5c; }
+  #bar .sep { width: 1px; height: 26px; background: #3b2b5c; margin: 0 4px; }
+  #bar .spacer { flex: 1; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: #2d2049; border: 1px solid #4a3878; border-radius: 7px; padding: 5px 9px; cursor: pointer; }
+  button:hover { background: #3a2a5f; }
+  button.on { background: #ffd76e; color: #2a1640; border-color: #ffd76e; font-weight: bold; }
+  button.primary { background: #3f8f57; border-color: #5fc07a; font-weight: bold; }
+  button.primary:hover { background: #4aa566; }
+  button.danger { border-color: #a0405a; }
+  button:disabled { opacity: .4; cursor: default; }
+  select, input[type=text], input[type=number] {
+    background: #181026; border: 1px solid #45346e; border-radius: 6px; padding: 4px 6px; }
+  input[type=number] { width: 74px; }
+  input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid #45346e; border-radius: 4px; background: none; }
+  label.chk { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
+  aside { overflow-y: auto; padding: 10px; background: #18112a; }
+  #left { grid-area: left; border-right: 1px solid #3b2b5c; }
+  #right { grid-area: right; border-left: 1px solid #3b2b5c; }
+  h3 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #ffd27d; }
+  h3:first-child { margin-top: 0; }
+  #main { grid-area: main; display: flex; align-items: center; justify-content: center; padding: 10px; min-width: 0; min-height: 0; }
+  #stage { position: relative; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; max-width: calc((100vh - 120px) * 16 / 9); }
+  #game { display: block; width: 100%; height: 100%; border-radius: 10px; box-shadow: 0 0 0 2px #4a3878, 0 16px 50px rgba(0,0,0,.6); }
+  #status { grid-area: status; padding: 5px 10px; background: #1f1534; border-top: 1px solid #3b2b5c; color: #bfaee0; display: flex; gap: 18px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .row > span.lbl { width: 70px; color: #c9b8e8; }
+  .grid2 { display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; }
+  .grid2 span { color: #c9b8e8; }
+  .grid2 input[type=text], .grid2 select { width: 100%; }
+  #levelList { list-style: none; margin: 0; padding: 0; }
+  #levelList li { padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; margin-bottom: 3px; background: #21183a; }
+  #levelList li.cur { border-color: #ffd76e; background: #30224f; }
+  #levelList li small { display: block; color: #a493c7; }
+  .pal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .pal label { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: #c9b8e8; }
+  #checks { list-style: none; margin: 0; padding: 0; }
+  #checks li { padding: 5px 7px; border-radius: 6px; margin-bottom: 4px; background: #21183a; border-left: 3px solid #e0aa3c; cursor: pointer; }
+  #checks li.err { border-left-color: #ff6b6b; }
+  #checks li.ok { border-left-color: #5fc07a; cursor: default; }
+  .muted { color: #9f90c0; font-size: 12px; }
+  kbd { background: #2d2049; border: 1px solid #4a3878; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  #help p { margin: 3px 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <button data-tool="select" title="Seleziona e sposta (V)">↖ Seleziona</button>
+    <span class="sep"></span>
+    <button data-tool="platform" title="Piattaforma: trascina per disegnarla (1)">▬ Piattaforma</button>
+    <button data-tool="ladder" title="Scala: clicca sul ripiano di partenza in alto (2)">☰ Scala</button>
+    <button data-tool="food" title="Cibo (3)">🍎 Cibo</button>
+    <select id="foodType" title="Tipo di cibo"></select>
+    <button data-tool="enemy" title="Nemico (4)">🐀 Nemico</button>
+    <select id="enemyType" title="Tipo di nemico"></select>
+    <span class="sep"></span>
+    <button data-tool="spikes" title="Punte (5)">▲ Punte</button>
+    <button data-tool="flame" title="Fiamma (6)">🔥 Fiamma</button>
+    <button data-tool="rocket" title="Razzo (7)">🚀 Razzo</button>
+    <button data-tool="stalactite" title="Stalattite, sotto un ripiano (8)">▼ Stalattite</button>
+    <span class="sep"></span>
+    <button data-tool="start" title="Punto di partenza (S)">⚑ Partenza</button>
+    <button data-tool="door" title="Porta d'uscita (O)">🚪 Porta</button>
+    <span class="spacer"></span>
+    <button id="undoBtn" title="Annulla (Ctrl+Z)">↶</button>
+    <button id="redoBtn" title="Ripeti (Ctrl+Y)">↷</button>
+    <label class="chk" title="Passo della griglia">Griglia
+      <select id="gridSize"><option value="1">1</option><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select>
+    </label>
+    <label class="chk" title="Mostra la griglia"><input type="checkbox" id="showGrid">vedi</label>
+    <label class="chk" title="Appoggia automaticamente cibo, nemici, trappole, porta e partenza sul ripiano più vicino"><input type="checkbox" id="magnet" checked>Aggancia</label>
+    <label class="chk" title="Fa muovere nemici, razzi e moglie nell'anteprima"><input type="checkbox" id="animate">Anima</label>
+    <span class="sep"></span>
+    <label class="chk" title="Prova la versione specchiata e più veloce della seconda run"><input type="checkbox" id="hardRun">2ª run</label>
+    <button id="testBtn" class="primary" title="Gioca subito questo livello in una nuova scheda">▶ Prova</button>
+  </div>
+
+  <aside id="left">
+    <h3>I miei livelli</h3>
+    <ul id="levelList"></ul>
+    <div class="row">
+      <button id="newBtn">Nuovo</button>
+      <button id="dupLevelBtn">Duplica</button>
+      <button id="delLevelBtn" class="danger">Elimina</button>
+    </div>
+    <div class="row">
+      <select id="templateSel"></select>
+      <button id="fromTemplateBtn" title="Crea un nuovo livello partendo da una copia di un livello del gioco">Copia</button>
+    </div>
+
+    <h3>Livello</h3>
+    <div class="grid2">
+      <span>Nome</span><input type="text" id="lvName">
+      <span>Suggerimento</span><input type="text" id="lvTip" title="La riga mostrata sotto il nome durante il gioco">
+      <span>Sfondo</span>
+      <select id="lvTheme">
+        <option value="kitchen">Cucina</option>
+        <option value="garden">Giardino</option>
+        <option value="bakery">Panetteria</option>
+        <option value="banquet">Banchetto (notte)</option>
+        <option value="plain">Semplice (cielo e colline)</option>
+      </select>
+      <span>Posizione</span>
+      <select id="lvAfter" title="Dove viene inserito nella partita (il Banchetto resta sempre l'ultimo)">
+        <option value="1">dopo La Cucina Reale</option>
+        <option value="2">dopo Il Giardino Incantato</option>
+        <option value="3">dopo La Panetteria Dorata</option>
+      </select>
+    </div>
+    <div class="row"><button id="themeColorsBtn" title="Copia i colori del livello originale con questo sfondo">Usa i colori dello sfondo</button></div>
+    <div class="pal" id="palette"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="chk" title="Cartello, maggiolone e vigile con la multa (solo a terra)"><input type="checkbox" id="lvScene">Vigile e maggiolone</label>
+    </div>
+    <div class="row">
+      <label class="chk" title="La moglie sbarra la porta finché non hai 5000 punti"><input type="checkbox" id="lvWife">Moglie davanti alla porta</label>
+    </div>
+    <div class="row">
+      <label class="chk" title="Nella seconda run il livello viene ribaltato da destra a sinistra. Toglilo se il livello contiene scritte o disegni."><input type="checkbox" id="lvMirror">Specchia nella 2ª run</label>
+    </div>
+
+    <h3>File</h3>
+    <div class="row">
+      <button id="savePldBtn" class="primary" title="Salva questo livello in un file .pld (Ctrl+S)">💾 Salva .pld</button>
+      <button id="openPldBtn" title="Apri uno o più file .pld e aggiungili all'elenco (Ctrl+O)">📂 Apri .pld…</button>
+    </div>
+    <div class="row"><button id="exportBtn" title="Scrive livelli_custom.js con tutti i livelli dell'elenco">💾 Salva livelli_custom.js</button></div>
+    <div class="row">
+      <button id="importBtn" title="Carica un livelli_custom.js (o .json)">Importa…</button>
+      <button id="reloadProjectBtn" title="Ricarica i livelli dal livelli_custom.js presente nella cartella">Dal progetto</button>
+      <input type="file" id="importFile" accept=".js,.json" class="hidden">
+    </div>
+    <div class="row"><button id="copyCodeBtn" title="Copia il codice di questo livello, da incollare in LEVELS dentro game.js">Copia codice del livello</button></div>
+    <p class="muted" id="fileNote">Il lavoro si salva da solo in questo browser. Un <b>.pld</b> contiene un solo livello: si riapre qui oppure si gioca dal gioco premendo L nella schermata iniziale (o trascinandolo sulla pagina). Per inserire i livelli nella partita vera salva <b>livelli_custom.js</b> nella cartella del progetto, accanto a index.html.</p>
+  </aside>
+
+  <div id="main">
+    <div id="stage"><canvas id="game" width="1280" height="720"></canvas></div>
+  </div>
+
+  <aside id="right">
+    <h3 id="selTitle">Selezione</h3>
+    <div id="selProps"><p class="muted">Clicca un elemento per modificarlo.</p></div>
+    <div class="row" id="selActions">
+      <button id="dupBtn" title="Duplica (Ctrl+D)">Duplica</button>
+      <button id="delBtn" class="danger" title="Elimina (Canc)">Elimina</button>
+    </div>
+
+    <h3>Controlli</h3>
+    <ul id="checks"></ul>
+    <p class="muted">Controllo indicativo dei salti: considera Poldo già un po' appesantito. Il giudice finale è il pulsante ▶ Prova.</p>
+
+    <h3>Scorciatoie</h3>
+    <div id="help" class="muted">
+      <p><kbd>V</kbd>/<kbd>Esc</kbd> seleziona · <kbd>1</kbd>–<kbd>8</kbd> strumenti · <kbd>S</kbd> partenza · <kbd>O</kbd> porta</p>
+      <p><kbd>Canc</kbd> elimina · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplica · <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> annulla/ripeti</p>
+      <p>Frecce: sposta di 1 px (con <kbd>Maiusc</kbd> di 10)</p>
+      <p><kbd>Alt</kbd> mentre trascini: niente griglia né aggancio</p>
+      <p>I quadratini gialli cambiano misure e percorsi; le linee tratteggiate sono le ronde di nemici, razzi e moglie.</p>
+    </div>
+  </aside>
+
+  <div id="status"><span id="stMouse">x —  y —</span><span id="stHint"></span></div>
+
+  <script>window.__POLDO_EDITOR__ = true;</script>
+  <script src="main_frames.js"></script>
+  <script src="fat_frames.js"></script>
+  <script src="fat3_frames.js"></script>
+  <script src="scene_frames.js"></script>
+  <script src="wife_frames.js"></script>
+  <script src="livelli_custom.js"></script>
+  <script src="pld.js"></script>
+  <script src="game.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

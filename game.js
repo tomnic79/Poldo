@@ -11,6 +11,13 @@ const ctx = canvas.getContext('2d');
 const W = 1280, H = 720;
 const FALL_DAMAGE = 280;   // caduta oltre questa altezza costa una vita
 
+/* Modalità speciali:
+   - editor.html imposta __POLDO_EDITOR__: niente loop né input, solo l'API di disegno;
+   - prova.html imposta __POLDO_TEST_LEVEL__: si gioca solo quel livello, in ripetizione. */
+const EDITOR = !!window.__POLDO_EDITOR__;
+const TEST_LEVEL = window.__POLDO_TEST_LEVEL__ || null;
+const TEST_RUN = window.__POLDO_TEST_RUN__ ? 1 : 0;
+
 /* ---------- Asset: frame del personaggio da main.jpg ---------- */
 const MAIN_FRAMES = window.__CHUBBY_MAIN__ || [];
 const imgCache = {};
@@ -102,6 +109,18 @@ function pressAction(code) {
   }
   if (code === 'KeyM') { muted = !muted; setMusicVolume(muted ? 0 : .45); }
   if (code === 'KeyR' && state === 'play') { prepLevel(levelIndex); state = 'play'; }
+  if (code === 'KeyL' && (state === 'title' || state === 'gameover')) loadPldAndPlay();
+}
+
+/* Tasto L sulla schermata iniziale: si sceglie un file .pld e lo si gioca subito. */
+function loadPldAndPlay() {
+  if (!window.PoldoPLD) return;
+  window.PoldoPLD.pick(false)
+    .then(list => { if (list.length) location.href = window.PoldoPLD.playUrl(list[0].level); })
+    .catch(err => alert(err.message));
+}
+if (!EDITOR && window.PoldoPLD) {
+  window.PoldoPLD.enableDropToPlay(() => state === 'title' || state === 'gameover' || state === 'paused');
 }
 
 // Scorciatoia diretta al livello 4: Ctrl + R + O + B premuti insieme.
@@ -110,6 +129,7 @@ const comboHeld = new Set();
 let comboDone = false;
 
 addEventListener('keydown', e => {
+  if (EDITOR) return;
   if ((e.ctrlKey || e.metaKey) && FINAL_COMBO.includes(e.code)) {
     // Blocca le scorciatoie del browser (ricarica, segnalibri) mentre si compone.
     e.preventDefault();
@@ -129,6 +149,7 @@ addEventListener('keydown', e => {
   if (!e.repeat) pressAction(e.code);
 });
 addEventListener('keyup', e => {
+  if (EDITOR) return;
   if (FINAL_COMBO.includes(e.code)) {
     comboHeld.delete(e.code);
     if (!FINAL_COMBO.some(c => comboHeld.has(c))) comboDone = false;
@@ -137,6 +158,7 @@ addEventListener('keyup', e => {
   if (a) { keys[a] = false; e.preventDefault(); }
 });
 addEventListener('blur', () => {
+  if (EDITOR) return;
   for (const k in keys) keys[k] = false;
   comboHeld.clear();
   comboDone = false;
@@ -155,6 +177,7 @@ document.querySelectorAll('#touch button').forEach(btn => {
 
 // Su cellulare/tablet un tap sullo schermo fa saltare (e avvia/riprende).
 canvas.addEventListener('pointerdown', e => {
+  if (EDITOR) return;
   if (e.pointerType !== 'touch') {
     if (state === 'letter') { ensureAudio(); beginSecondRun(); }
     if (state === 'finalletter') { ensureAudio(); startGame(); }
@@ -213,7 +236,7 @@ function sampleAudio(src) {
   return a;
 }
 const DEATH_SOUNDS = [
-  'morte/1.mp3', 'morte/2.mp3', 'morte/3.mp3', 'morte/4.mp3', 'morte/5.mp3',
+  'morte/0.wav', 'morte/1.mp3', 'morte/2.mp3', 'morte/3.mp3', 'morte/4.mp3', 'morte/5.mp3',
   'morte/6.wav', 'morte/7.wav', 'morte/8.wav', 'morte/9.wav'
 ].map(sampleAudio);
 const GAME_OVER_SOUNDS = [
@@ -269,7 +292,7 @@ const SFX = {
    Cibo:        [x, y, tipo]
    Nemici:      {x, y, min, max, tipo, speed, float?, baseY?}
 */
-const LEVELS = [
+const BASE_LEVELS = [
   {
     name: 'La Cucina Reale', theme: 'kitchen',
     tip: 'Raccogli tutto e salta oltre le prime punte!',
@@ -452,6 +475,18 @@ function mirrorHazard(h) {
 }
 
 function makeHardLevel(base, extra) {
+  // Un livello può chiedere di non essere specchiato (per esempio se contiene una scritta):
+  // nella seconda run resta uguale, con nemici più veloci e le trappole in più.
+  if (base.mirror === false) {
+    const same = JSON.parse(JSON.stringify(base));
+    same.enemies = same.enemies.map(e => ({ ...e, speed: e.speed * HARD_SPEED }));
+    same.hazards = [
+      ...same.hazards.map(h => h[0] === 'rocket' ? [...h.slice(0, 5), h[5] * 1.15] : h),
+      ...extra
+    ];
+    if (same.wife) same.wife.speed *= 1.15;
+    return same;
+  }
   const hard = {
     ...base,
     platforms: base.platforms.map(([x, y, w, h]) => [W - x - w, y, w, h]),
@@ -472,10 +507,65 @@ function makeHardLevel(base, extra) {
   if (base.wife) {
     hard.wife = { ...base.wife, speed: base.wife.speed * 1.15 };
   }
+  // Partenza e porta restano dove sono (nei livelli base stanno a terra), ma se
+  // dopo lo specchio non poggiano più su un ripiano vengono specchiate anch'esse;
+  // la moglie segue la porta.
+  const standsOn = (cx, feet) => hard.platforms.some(([x, y, w]) => cx >= x && cx <= x + w && Math.abs(y - feet) <= 6);
+  const [sx, sy] = base.start;
+  if (!standsOn(sx + 22, sy + 56)) hard.start = [W - sx - 44, sy];
+  const [dx, dy, dw, dh] = base.door;
+  if (!standsOn(dx + dw / 2, dy + dh)) {
+    hard.door = [W - dx - dw, dy, dw, dh];
+    if (hard.wife) {
+      const wf = hard.wife;
+      hard.wife = { ...wf, x: W - wf.x - wf.w, min: W - wf.max - wf.w, max: W - wf.min - wf.w };
+    }
+  }
   return hard;
 }
 
-const LEVELS_HARD = LEVELS.map((base, i) => makeHardLevel(base, HARD_EXTRA[i]));
+BASE_LEVELS.forEach((lv, i) => { lv.hardExtra = HARD_EXTRA[i] || []; });
+
+/* ---------- Livelli aggiuntivi creati con l'editor (livelli_custom.js) ----------
+   Ogni livello ha il campo "after": viene inserito dopo quel livello base
+   (1, 2 o 3). La Sala del Banchetto con la moglie resta sempre l'ultima. */
+function normalizeLevel(src) {
+  const base = BASE_LEVELS[0];
+  const lv = JSON.parse(JSON.stringify(src || {}));
+  lv.name = lv.name || 'Livello senza nome';
+  lv.tip = lv.tip || '';
+  lv.theme = lv.theme || 'plain';
+  lv.palette = { ...base.palette, ...(lv.palette || {}) };
+  if (!Array.isArray(lv.palette.sky) || lv.palette.sky.length < 2) lv.palette.sky = base.palette.sky.slice();
+  for (const k of ['platforms', 'ladders', 'foods', 'enemies', 'hazards']) {
+    if (!Array.isArray(lv[k])) lv[k] = [];
+  }
+  if (!lv.platforms.length) lv.platforms.push([0, 660, 1280, 60]);
+  if (!Array.isArray(lv.start)) lv.start = [90, 604];
+  if (!Array.isArray(lv.door)) lv.door = [1195, 580, 62, 80];
+  if (!Array.isArray(lv.hardExtra)) lv.hardExtra = [];
+  const maxAfter = BASE_LEVELS.length - 1;
+  lv.after = Number.isInteger(lv.after) && lv.after >= 1 && lv.after <= maxAfter ? lv.after : maxAfter;
+  return lv;
+}
+
+const CUSTOM_LEVELS = (Array.isArray(window.__POLDO_CUSTOM_LEVELS__) ? window.__POLDO_CUSTOM_LEVELS__ : [])
+  .filter(l => l && typeof l === 'object')
+  .map(normalizeLevel);
+
+function buildLevelList() {
+  if (TEST_LEVEL) return [normalizeLevel(TEST_LEVEL)];
+  const list = [];
+  BASE_LEVELS.slice(0, -1).forEach((lv, i) => {
+    list.push(lv);
+    list.push(...CUSTOM_LEVELS.filter(c => c.after === i + 1));
+  });
+  list.push(BASE_LEVELS[BASE_LEVELS.length - 1]);
+  return list;
+}
+
+const LEVELS = buildLevelList();
+const LEVELS_HARD = LEVELS.map(base => makeHardLevel(base, base.hardExtra || []));
 
 /* ---------- Stato di gioco ---------- */
 let state = 'title'; // title | play | paused | levelclear | letter | finalletter | gameover
@@ -490,7 +580,11 @@ let time = 0, clearTimer = 0, shake = 0, flash = 0;
 function prepLevel(i) {
   const levels = run === 0 ? LEVELS : LEVELS_HARD;
   levelIndex = i;
-  level = levels[i];
+  setupLevel(levels[i]);
+}
+
+function setupLevel(lv) {
+  level = lv;
   plats = level.platforms.map(p => ({ x: p[0], y: p[1], w: p[2], h: p[3] }));
   ladders = level.ladders.map(l => ({ x: l[0], y: l[1], w: l[2], h: l[3] }));
   foods = level.foods.map((f, n) => ({ x: f[0], y: f[1], type: f[2], got: false, phase: n * .9 }));
@@ -540,10 +634,12 @@ function prepLevel(i) {
     fallTop: level.start[1], weight: 0
   };
   particles = []; texts = [];
-  collected = 0; doorOpen = false; shake = 0; flash = 0;
+  collected = 0; shake = 0; flash = 0;
+  // Un livello senza cibo ha la porta già aperta.
+  doorOpen = foods.length === 0;
 }
 
-function startGame(startAt = 0, startRun = 0) {
+function startGame(startAt = 0, startRun = TEST_LEVEL ? TEST_RUN : 0) {
   ensureAudio();
   stopAllSamples();
   startMusic();
@@ -972,7 +1068,8 @@ function update() {
   } else if (state === 'levelclear') {
     clearTimer--;
     if (clearTimer <= 0) {
-      if (levelIndex + 1 < LEVELS.length) { prepLevel(levelIndex + 1); state = 'play'; }
+      if (TEST_LEVEL) { prepLevel(0); state = 'play'; }   // prova dall'editor: si ripete
+      else if (levelIndex + 1 < LEVELS.length) { prepLevel(levelIndex + 1); state = 'play'; }
       else if (run === 0) { state = 'letter'; letterTimer = 0; SFX.win(); saveScore(); }
       else { state = 'finalletter'; SFX.win(); saveScore(); }
     }
@@ -1755,7 +1852,7 @@ function drawTitle() {
   ctx.fillText('SPAZIO / CTRL  salta  ·  GIÙ  scendi  ·  P  pausa  ·  M  audio', W / 2, 616);
   ctx.fillStyle = '#c9b8e8'; ctx.font = '14px Trebuchet MS, sans-serif';
   ctx.fillText('Raccogli tutto → la porta si apre → raggiungila per passare livello', W / 2, 640);
-  ctx.fillText(`RECORD: ${String(hiScore).padStart(6, '0')}`, W / 2, 664);
+  ctx.fillText(`RECORD: ${String(hiScore).padStart(6, '0')}   ·   L  gioca un livello .pld`, W / 2, 664);
   ctx.restore();
 
   const a = .55 + Math.sin(time * .09) * .45;
@@ -1951,8 +2048,45 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-// Inizializza la schermata titolo
-prepLevelBackdropOnly();
-requestAnimationFrame(loop);
+if (EDITOR) {
+  /* API usata da editor.js: disegna un livello con la stessa grafica del gioco. */
+  window.PoldoEditorAPI = {
+    W, H, FALL_DAMAGE,
+    baseLevels: JSON.parse(JSON.stringify(BASE_LEVELS)),
+    normalizeLevel,
+    setLevel(data) {
+      run = 0; levelIndex = 0;
+      setupLevel(normalizeLevel(data));
+      state = 'editor';            // nessun danno, nessuna multa
+      doorOpen = false;
+    },
+    // Disegna un fotogramma. Con animate = true nemici, razzi e moglie si muovono.
+    frame(opts = {}) {
+      time++;
+      if (opts.animate) {
+        player.x = -999; player.y = -999;   // fuori scena: niente multe né urti
+        updateEnemies(); updateHazards(); updateScene(); updateWife();
+        player.x = level.start[0]; player.y = level.start[1];
+      }
+      doorOpen = !!opts.doorOpen;
+      ctx.clearRect(0, 0, W, H);
+      drawBackdrop();
+      for (const l of ladders) drawLadder(l);
+      for (const p of plats) drawPlatform(p);
+      drawDoor();
+      drawWife();
+      drawHazards();
+      drawScene();
+      for (const f of foods) drawFood(f);
+      for (const e of enemies) drawEnemy(e);
+      drawChef();
+    },
+    context: ctx
+  };
+} else {
+  // Inizializza la schermata titolo
+  prepLevelBackdropOnly();
+  requestAnimationFrame(loop);
+}
 
 })();

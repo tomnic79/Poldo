@@ -86,3 +86,61 @@ html, body {
   #stage { touch-action: manipulation; }
   #game { touch-action: none; }
 }
+
+/* Telefoni (Android / iPhone) ------------------------------------------------
+   In verticale i comandi stanno sotto il riquadro di gioco, non sopra.
+   In orizzontale restano sovrapposti ma più compatti per non coprire Poldo. */
+html.phone-touch:not(.touch-layout-ready) #touch { display: none !important; }
+
+html.phone-touch #touch { display: flex; }
+
+html.phone-touch.phone-portrait #touch {
+  position: static;
+  inset: auto;
+  width: 96vw;
+  max-width: 640px;
+  padding: 2px 12px 4px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+html.phone-touch.phone-portrait #touch .dpad,
+html.phone-touch.phone-portrait #touch .actions {
+  gap: 8px;
+}
+
+html.phone-touch.phone-portrait #touch button {
+  width: clamp(40px, 13.5vw, 52px);
+  height: clamp(40px, 13.5vw, 52px);
+  font-size: clamp(16px, 5vw, 20px);
+  background: rgba(30, 20, 55, .82);
+}
+
+html.phone-touch.phone-portrait #touch button.jump {
+  width: clamp(56px, 19vw, 74px);
+  height: clamp(40px, 13.5vw, 52px);
+  border-radius: 24px;
+  font-size: clamp(11px, 3.6vw, 14px);
+}
+
+html.phone-touch.phone-landscape #touch {
+  padding: 4px 12px;
+}
+
+html.phone-touch.phone-landscape #touch .dpad,
+html.phone-touch.phone-landscape #touch .actions {
+  gap: 8px;
+}
+
+html.phone-touch.phone-landscape #touch button {
+  width: 42px;
+  height: 42px;
+  font-size: 17px;
+}
+
+html.phone-touch.phone-landscape #touch button.jump {
+  width: 60px;
+  height: 42px;
+  border-radius: 21px;
+  font-size: 12px;
+}
