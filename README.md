@@ -51,6 +51,8 @@ mentre in orizzontale restano sovrapposti in basso ma diventano più piccoli per
 
 ## Editor di livelli
 
+La parte di editor è stata ideata e progettata dal mio amico Davz. Fatti vivo che ti aggiungo ai collaboratori!
+
 Apri `editor.html` nel browser (stessa cartella del gioco). L'anteprima usa la stessa
 grafica di `game.js`, quindi quello che vedi è quello che giocherai.
 
